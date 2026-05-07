@@ -58,6 +58,10 @@ opencv_deps = [
     "opencv-python",
 ]
 
+soccer_deps = [
+    "ultralytics",
+]
+
 setup(
     name="instinct_onboard",
     version="0.1.0",
@@ -77,6 +81,7 @@ setup(
     extras_require={
         "noopencv": [],  # No opencv dependencies
         "all": opencv_deps,
+        "soccer": opencv_deps + soccer_deps,
     },
     zip_safe=True,
 )

@@ -68,6 +68,60 @@ class RealSenseCamera:
         return depth_data
 
 
+class RealSenseRgbdCamera:
+    """Small RGB-D RealSense wrapper for object detection pipelines.
+
+    The existing RealSenseCamera is intentionally depth-only because the
+    perceptive locomotion agents share only one depth buffer. Soccer perception
+    needs RGB detections aligned with depth, so this wrapper keeps that path
+    separate and leaves the old agents untouched.
+    """
+
+    def __init__(self, resolution: tuple[int, int], fps: int):
+        self.resolution = resolution  # (width, height)
+        self.fps = fps
+        self.pipeline = rs.pipeline()
+        self.config = rs.config()
+        self.config.enable_stream(
+            rs.stream.depth,
+            self.resolution[0],
+            self.resolution[1],
+            rs.format.z16,
+            fps,
+        )
+        self.config.enable_stream(
+            rs.stream.color,
+            self.resolution[0],
+            self.resolution[1],
+            rs.format.rgb8,
+            fps,
+        )
+        self.profile = self.pipeline.start(self.config)
+        self.align = rs.align(rs.stream.color)
+        self.depth_scale = self.profile.get_device().first_depth_sensor().get_depth_scale()
+
+        color_profile = self.profile.get_stream(rs.stream.color).as_video_stream_profile()
+        self.color_intrinsics = color_profile.get_intrinsics()
+
+        # Prime the camera. RealSense often needs a longer first wait when RGB is enabled.
+        _ = self.pipeline.wait_for_frames(1000)
+
+    def get_camera_data(self) -> tuple[np.ndarray, np.ndarray] | None:
+        timeout_ms = int(1000 / self.fps)
+        frames = self.pipeline.wait_for_frames(timeout_ms * 2)
+        aligned_frames = self.align.process(frames)
+        color_frame = aligned_frames.get_color_frame()
+        depth_frame = aligned_frames.get_depth_frame()
+        if color_frame is None or depth_frame is None:
+            return None
+        color_rgb = np.asanyarray(color_frame.get_data(), dtype=np.uint8)
+        depth_m = np.asanyarray(depth_frame.get_data(), dtype=np.float32) * self.depth_scale
+        return color_rgb, depth_m
+
+    def stop(self) -> None:
+        self.pipeline.stop()
+
+
 def camera_process_func(
     resolution: tuple[int, int],
     fps: int,
